@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>UniWaste | منصة إدارة وفرز المخلفات الجامعية</title>
+<style>
+*{box-sizing:border-box}
+:root{--green:#087f5b;--green2:#16a06f;--light:#eef8f3;--bg:#f5f9f7;--text:#17352a;--muted:#718078;--border:#dce9e2;--white:#fff;--gold:#f2b632;--danger:#e45757}
+body{margin:0;font-family:Tahoma,Arial,sans-serif;background:var(--bg);color:var(--text)}
+button,input{font:inherit}
+button{cursor:pointer}
+.app{min-height:100vh}
+.hidden{display:none!important}
+.screen{min-height:100vh}
+.login{display:flex;align-items:center;justify-content:center;padding:25px;background:linear-gradient(135deg,#effaf5,#fff)}
+.login-card{width:min(430px,100%);background:#fff;border:1px solid var(--border);border-radius:28px;padding:30px;box-shadow:0 18px 50px #174d3515;text-align:center}
+.logo{width:80px;height:80px;border-radius:24px;background:var(--light);display:grid;place-items:center;margin:0 auto 14px;font-size:44px}
+.logo-title{color:var(--green);font-size:32px;font-weight:800}
+.subtitle{color:var(--muted);margin:5px 0 28px}
+.form{text-align:right}
+label{display:block;font-weight:700;margin:14px 0 7px}
+input{width:100%;padding:14px;border:1px solid var(--border);border-radius:13px;outline:none;background:#fff}
+input:focus{border-color:var(--green);box-shadow:0 0 0 3px #087f5b12}
+.btn{border:0;border-radius:14px;padding:13px 18px;font-weight:800}
+.btn-primary{background:var(--green);color:#fff}
+.btn-primary:hover{background:#066d4e}
+.btn-light{background:var(--light);color:var(--green)}
+.btn-outline{background:#fff;border:1px solid var(--green);color:var(--green)}
+.full{width:100%;margin-top:20px}
+a{color:var(--green);text-decoration:none}
+.layout{display:flex;min-height:100vh}
+.sidebar{width:245px;background:#fff;border-left:1px solid var(--border);padding:22px 15px;position:fixed;right:0;top:0;bottom:0;z-index:10}
+.side-logo{display:flex;align-items:center;gap:10px;font-weight:900;color:var(--green);font-size:23px;padding:8px 10px 25px}
+.side-logo span{font-size:30px}
+.nav{display:grid;gap:7px}
+.nav button{border:0;background:transparent;text-align:right;padding:13px 14px;border-radius:13px;color:#506159;font-weight:700}
+.nav button:hover,.nav button.active{background:var(--light);color:var(--green)}
+.main{margin-right:245px;width:calc(100% - 245px)}
+.topbar{height:72px;background:#fff;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:0 28px;position:sticky;top:0;z-index:8}
+.topbar-title{font-weight:800;font-size:19px}
+.user-mini{display:flex;align-items:center;gap:10px}
+.avatar{width:40px;height:40px;border-radius:50%;background:#d9efe4;display:grid;place-items:center;font-weight:900;color:var(--green)}
+.content{padding:28px;max-width:1250px;margin:auto}
+.grid{display:grid;gap:16px}
+.stats{grid-template-columns:repeat(4,1fr)}
+.card{background:#fff;border:1px solid var(--border);border-radius:18px;padding:18px;box-shadow:0 7px 20px #123c2a07}
+.stat{display:flex;gap:13px;align-items:center}
+.icon{width:48px;height:48px;border-radius:14px;background:var(--light);display:grid;place-items:center;color:var(--green);font-size:22px}
+.value{font-size:24px;font-weight:900}
+.muted{color:var(--muted);font-size:13px}
+.hero{background:linear-gradient(120deg,var(--green),var(--green2));color:#fff;border-radius:22px;padding:22px;display:flex;justify-content:space-between;align-items:center;margin-bottom:18px}
+.hero .value{font-size:30px}
+.quick{grid-template-columns:repeat(3,1fr)}
+.quick button{background:#fff;border:1px solid var(--border);border-radius:17px;padding:18px;text-align:right}
+.quick button:hover{border-color:var(--green)}
+.section-title{font-size:20px;font-weight:900;margin:24px 0 12px}
+.page{display:none}
+.page.active{display:block}
+.waste-grid{grid-template-columns:repeat(4,1fr)}
+.waste{padding:25px;text-align:center;border:1px solid var(--border);background:#fff;border-radius:18px}
+.waste.selected{border:2px solid var(--green);background:var(--light)}
+.waste .emoji{font-size:34px;margin-bottom:8px}
+.process{max-width:650px;margin:auto;text-align:center}
+.progress-circle{width:130px;height:130px;border-radius:50%;border:10px solid #dcefe7;border-top-color:var(--green);display:grid;place-items:center;margin:25px auto;font-size:24px;font-weight:900}
+.steps{display:grid;gap:10px;text-align:right}
+.step{background:#fff;border:1px solid var(--border);border-radius:14px;padding:13px}
+.step.done{color:var(--green);background:var(--light)}
+.success{text-align:center;max-width:550px;margin:60px auto}
+.success-icon{width:105px;height:105px;border-radius:50%;background:#daf3e6;color:var(--green);display:grid;place-items:center;font-size:60px;margin:auto}
+.reward-grid{grid-template-columns:repeat(3,1fr)}
+.reward{display:flex;align-items:center;gap:14px}
+.challenge{display:grid;gap:10px}
+.bar{height:9px;background:#e8f0ec;border-radius:99px;overflow:hidden}
+.bar span{display:block;height:100%;background:var(--green);border-radius:99px}
+table{width:100%;border-collapse:collapse}
+th,td{padding:13px;border-bottom:1px solid var(--border);text-align:right}
+tr.me{background:#e2f5eb}
+.profile-head{display:flex;gap:20px;align-items:center}
+.big-avatar{width:90px;height:90px;border-radius:50%;background:#d9efe4;display:grid;place-items:center;color:var(--green);font-size:35px;font-weight:900}
+.profile-stats{grid-template-columns:repeat(3,1fr)}
+.chart-box{height:330px}
+.hardware{grid-template-columns:repeat(4,1fr)}
+.hw{text-align:center}
+.hw-icon{font-size:42px}
+.mobile-nav{display:none}
+.toast{position:fixed;bottom:22px;left:22px;background:#17352a;color:#fff;padding:13px 18px;border-radius:12px;z-index:99;box-shadow:0 10px 30px #0003}
+@media(max-width:900px){
+.sidebar{display:none}.main{margin-right:0;width:100%}.topbar{padding:0 15px}.content{padding:17px}.stats{grid-template-columns:repeat(2,1fr)}.quick,.reward-grid{grid-template-columns:1fr}.waste-grid{grid-template-columns:repeat(2,1fr)}.hardware{grid-template-columns:repeat(2,1fr)}.mobile-nav{display:grid;grid-template-columns:repeat(4,1fr);position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--border);z-index:20}.mobile-nav button{border:0;background:#fff;padding:10px 3px;font-size:11px}.mobile-nav button.active{color:var(--green);font-weight:900}.content{padding-bottom:90px}}
+@media(max-width:520px){.hero{display:block}.stats{grid-template-columns:1fr 1fr}.profile-stats{grid-template-columns:1fr 1fr 1fr}.topbar-title{font-size:16px}.chart-box{height:280px}}
+
+.tabs{display:flex;gap:8px;margin-bottom:6px}.tabs button{flex:1}
+.err{color:var(--danger);font-weight:700;min-height:22px;margin:12px 0 0;text-align:center}
+.two{grid-template-columns:1fr 1fr}.scroll{overflow:auto}
+.badge{padding:3px 10px;border-radius:99px;font-size:12px;font-weight:800;background:#fff3d6;color:#7a5600}
+.badge.approved{background:#daf3e6;color:var(--green)}.badge.rejected{background:#fde4e4;color:#a52a2a}
+.hbar{display:grid;grid-template-columns:70px 1fr 70px;gap:10px;align-items:center;margin:14px 0}
+.btn-sm{padding:7px 12px;margin:2px}.btn:disabled{opacity:.5;cursor:default}
+.mobile-nav{z-index:20}
+@media(max-width:900px){.two{grid-template-columns:1fr}.mobile-nav{overflow-x:auto;grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(72px,1fr)}.toast{bottom:85px}}
+</style>
+</head>
+<body>
+<section id="login" class="screen login">
+  <div class="login-card">
+    <div class="logo">🌿</div>
+    <div class="logo-title">UniWaste</div>
+    <div class="subtitle">مسابقة المخلفات الجامعية</div>
+    <div class="tabs"><button type="button" id="tabIn" class="btn btn-primary">دخول</button><button type="button" id="tabUp" class="btn btn-light">حساب جديد</button></div>
+    <form id="authForm" class="form">
+      <div id="signupFields" class="hidden">
+        <label for="fullName">الاسم الكامل</label><input id="fullName" maxlength="60" autocomplete="name">
+        <label for="studentId">الرقم الجامعي</label><input id="studentId" maxlength="30">
+      </div>
+      <label for="email">البريد الإلكتروني</label><input id="email" type="email" required autocomplete="email">
+      <label for="password">كلمة المرور</label><input id="password" type="password" required minlength="6" autocomplete="current-password">
+      <button id="authBtn" class="btn btn-primary full">دخول</button>
+      <p id="authError" class="err" role="alert"></p>
+      <p class="muted" style="text-align:center">نسيت كلمة المرور؟ تواصل مع مدير المنصة.</p>
+    </form>
+  </div>
+</section>
+
+<section id="dashboard" class="screen hidden">
+  <aside class="sidebar"><div class="side-logo"><span>🌿</span> UniWaste</div><nav id="sideNav" class="nav"></nav></aside>
+  <main class="main">
+    <header class="topbar"><div id="topTitle" class="topbar-title"></div><div class="user-mini"><span id="topName"></span><div id="avatar" class="avatar"></div></div></header>
+    <div id="content" class="content"></div>
+  </main>
+  <nav id="mobileNav" class="mobile-nav"></nav>
+</section>
+<div id="toast" class="toast hidden" role="status"></div>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
