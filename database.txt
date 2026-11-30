@@ -1,0 +1,232 @@
+-- UniWaste: شغّل الملف ده مرة واحدة في Supabase > SQL Editor
+
+create table public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  email text not null,
+  full_name text not null,
+  student_id text not null default '',
+  role text not null default 'student' check (role in ('student','admin')),
+  created_at timestamptz not null default now()
+);
+
+create table public.operations (
+  id bigint generated always as identity primary key,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  waste_type text not null check (waste_type in ('بلاستيك','ورق','زجاج','معادن')),
+  weight numeric(5,2) not null check (weight >= 0.1 and weight <= 20),
+  status text not null default 'pending' check (status in ('pending','approved','rejected')),
+  created_at timestamptz not null default now()
+);
+
+create table public.rewards (
+  id int primary key,
+  name text not null,
+  cost int not null check (cost > 0)
+);
+insert into public.rewards values
+  (1,'قسيمة شرائية',500),(2,'كوب صديق للبيئة',300),(3,'خصم على خدمات الجامعة',1000);
+
+create table public.redemptions (
+  id bigint generated always as identity primary key,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  reward_name text not null,
+  cost int not null,
+  status text not null default 'pending' check (status in ('pending','approved','rejected')),
+  created_at timestamptz not null default now()
+);
+
+create table public.challenge_claims (
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  challenge text not null,
+  week date not null,
+  bonus int not null,
+  created_at timestamptz not null default now(),
+  primary key (user_id, challenge, week)
+);
+
+-- لا يوجد وصول مباشر للجداول من المتصفح. كل شيء يمر عبر الدوال بالأسفل.
+alter table public.profiles enable row level security;
+alter table public.operations enable row level security;
+alter table public.rewards enable row level security;
+alter table public.redemptions enable row level security;
+alter table public.challenge_claims enable row level security;
+revoke all on public.profiles, public.operations, public.rewards, public.redemptions, public.challenge_claims from anon, authenticated;
+
+-- إنشاء ملف الطالب تلقائياً عند التسجيل (الدور دائماً طالب)
+create function public.handle_new_user() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into profiles (id, email, full_name, student_id) values (
+    new.id, new.email,
+    left(coalesce(nullif(trim(new.raw_user_meta_data->>'full_name'),''), split_part(new.email,'@',1)), 60),
+    left(coalesce(trim(new.raw_user_meta_data->>'student_id'),''), 30));
+  return new;
+end $$;
+create trigger on_auth_user_created after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- دوال مساعدة داخلية
+create function public.uid_required() returns uuid
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if auth.uid() is null or not exists (select 1 from profiles where id = auth.uid()) then
+    raise exception 'سجل الدخول أولاً';
+  end if;
+  return auth.uid();
+end $$;
+
+create function public.admin_required() returns void
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not exists (select 1 from profiles where id = auth.uid() and role = 'admin') then
+    raise exception 'هذه العملية للأدمن فقط';
+  end if;
+end $$;
+
+create function public.earned_points(u uuid) returns int
+language sql stable security definer set search_path = public as $$
+  select (coalesce((select sum(round(weight*10)) from operations where user_id=u and status='approved'),0)
+        + coalesce((select sum(bonus) from challenge_claims where user_id=u),0))::int
+$$;
+
+create function public.balance(u uuid) returns int
+language sql stable security definer set search_path = public as $$
+  select earned_points(u) - coalesce((select sum(cost) from redemptions where user_id=u and status<>'rejected'),0)::int
+$$;
+
+-- الأسبوع يبدأ يوم السبت بتوقيت القاهرة
+create function public.week_start() returns date
+language sql stable as $$
+  select d - ((extract(dow from d)::int + 1) % 7)
+  from (select (now() at time zone 'Africa/Cairo')::date d) t
+$$;
+
+create function public.challenge_progress(u uuid)
+returns table(key text, title text, description text, progress numeric, target numeric, bonus int)
+language sql stable security definer set search_path = public as $$
+  with w as (
+    select *, (created_at at time zone 'Africa/Cairo')::date d from operations
+    where user_id = u and status = 'approved'
+      and (created_at at time zone 'Africa/Cairo')::date >= week_start()
+  )
+  select 'plastic','🧴 تحدي البلاستيك','10 عمليات فرز بلاستيك خلال الأسبوع',
+         (select count(*) from w where waste_type='بلاستيك')::numeric, 10::numeric, 100
+  union all
+  select 'weight','🏆 تحدي الكميات','اجمع 15 كجم خلال الأسبوع',
+         (select coalesce(sum(weight),0) from w), 15, 150
+  union all
+  select 'daily','📅 تحدي الفرز اليومي','افرز في 5 أيام مختلفة خلال الأسبوع',
+         (select count(distinct d) from w)::numeric, 5, 50
+$$;
+
+-- دوال الطالب
+create function public.get_dashboard() returns json
+language plpgsql security definer set search_path = public as $$
+declare u uuid := uid_required();
+begin
+  return json_build_object(
+    'profile', (select row_to_json(p) from profiles p where id=u),
+    'points', balance(u),
+    'rank', (select 1 + count(*) from profiles where role='student' and earned_points(id) > earned_points(u)),
+    'operations', (select count(*) from operations where user_id=u and status='approved'),
+    'weight', (select coalesce(sum(weight),0) from operations where user_id=u and status='approved'),
+    'by_type', (select coalesce(json_object_agg(waste_type, w),'{}') from
+                 (select waste_type, sum(weight) w from operations where user_id=u and status='approved' group by 1) t),
+    'history', (select coalesce(json_agg(t),'[]') from
+                 (select waste_type, weight, status, created_at from operations where user_id=u order by id desc limit 15) t),
+    'rewards', (select json_agg(r order by r.id) from rewards r),
+    'redemptions', (select coalesce(json_agg(t),'[]') from
+                 (select reward_name, cost, status from redemptions where user_id=u order by id desc limit 15) t),
+    'challenges', (select json_agg(json_build_object('key',c.key,'title',c.title,'description',c.description,
+                    'progress',c.progress,'target',c.target,'bonus',c.bonus,
+                    'claimed', exists(select 1 from challenge_claims x where x.user_id=u and x.challenge=c.key and x.week=week_start())))
+                    from challenge_progress(u) c),
+    'leaderboard', (select coalesce(json_agg(t),'[]') from
+                 (select full_name, earned_points(id) points, id=u me from profiles where role='student'
+                  order by 2 desc, created_at limit 20) t)
+  );
+end $$;
+
+create function public.add_operation(p_type text, p_weight numeric) returns void
+language plpgsql security definer set search_path = public as $$
+declare u uuid := uid_required();
+begin
+  perform 1 from profiles where id=u for update;
+  if p_weight is null or p_weight < 0.1 or p_weight > 20 then
+    raise exception 'الوزن يجب أن يكون بين 0.1 و 20 كجم';
+  end if;
+  if (select count(*) from operations where user_id=u
+      and (created_at at time zone 'Africa/Cairo')::date = (now() at time zone 'Africa/Cairo')::date) >= 5 then
+    raise exception 'وصلت للحد الأقصى: 5 عمليات في اليوم';
+  end if;
+  insert into operations(user_id, waste_type, weight) values (u, p_type, p_weight);
+end $$;
+
+create function public.redeem_reward(p_reward int) returns void
+language plpgsql security definer set search_path = public as $$
+declare u uuid := uid_required(); r rewards;
+begin
+  perform 1 from profiles where id=u for update;
+  select * into r from rewards where id=p_reward;
+  if not found then raise exception 'المكافأة غير موجودة'; end if;
+  if balance(u) < r.cost then raise exception 'النقاط غير كافية'; end if;
+  insert into redemptions(user_id, reward_name, cost) values (u, r.name, r.cost);
+end $$;
+
+create function public.claim_challenge(p_key text) returns void
+language plpgsql security definer set search_path = public as $$
+declare u uuid := uid_required(); c record;
+begin
+  select * into c from challenge_progress(u) x where x.key = p_key;
+  if not found or c.progress < c.target then raise exception 'التحدي لم يكتمل بعد'; end if;
+  insert into challenge_claims(user_id, challenge, week, bonus) values (u, p_key, week_start(), c.bonus)
+  on conflict do nothing;
+end $$;
+
+-- دوال الأدمن
+create function public.admin_overview() returns json
+language plpgsql security definer set search_path = public as $$
+begin
+  perform admin_required();
+  return json_build_object(
+    'students_count', (select count(*) from profiles where role='student'),
+    'approved_count', (select count(*) from operations where status='approved'),
+    'approved_weight', (select coalesce(sum(weight),0) from operations where status='approved'),
+    'pending_operations', (select coalesce(json_agg(t),'[]') from
+        (select o.id, p.full_name, p.student_id, o.waste_type, o.weight, o.created_at
+         from operations o join profiles p on p.id=o.user_id where o.status='pending' order by o.id limit 200) t),
+    'pending_redemptions', (select coalesce(json_agg(t),'[]') from
+        (select r.id, p.full_name, p.student_id, r.reward_name, r.cost
+         from redemptions r join profiles p on p.id=r.user_id where r.status='pending' order by r.id limit 200) t),
+    'students', (select coalesce(json_agg(t),'[]') from
+        (select full_name, student_id, email, earned_points(id) earned, balance(id) points, created_at
+         from profiles where role='student' order by created_at desc) t)
+  );
+end $$;
+
+create function public.admin_review(p_kind text, p_id bigint, p_approve boolean) returns void
+language plpgsql security definer set search_path = public as $$
+declare s text := case when p_approve then 'approved' else 'rejected' end;
+begin
+  perform admin_required();
+  if p_kind = 'operation' then
+    update operations set status=s where id=p_id and status='pending';
+  elsif p_kind = 'redemption' then
+    update redemptions set status=s where id=p_id and status='pending';
+  else
+    raise exception 'نوع غير معروف';
+  end if;
+  if not found then raise exception 'الطلب تمت مراجعته بالفعل'; end if;
+end $$;
+
+-- صلاحيات الدوال: المسجلون فقط، والدوال الداخلية غير متاحة من المتصفح
+revoke execute on function
+  public.handle_new_user(), public.uid_required(), public.admin_required(), public.earned_points(uuid),
+  public.balance(uuid), public.week_start(), public.challenge_progress(uuid), public.get_dashboard(),
+  public.add_operation(text,numeric), public.redeem_reward(int), public.claim_challenge(text),
+  public.admin_overview(), public.admin_review(text,bigint,boolean)
+from public, anon, authenticated;
+grant execute on function
+  public.get_dashboard(), public.add_operation(text,numeric), public.redeem_reward(int),
+  public.claim_challenge(text), public.admin_overview(), public.admin_review(text,bigint,boolean)
+to authenticated;
